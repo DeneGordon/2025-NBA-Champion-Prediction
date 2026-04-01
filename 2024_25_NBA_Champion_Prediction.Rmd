@@ -1,0 +1,260 @@
+---
+title: 'LP: Predicting the 2025 NBA Champion'
+author: "Dené Gordon (167)"
+date: "2025-04-18"
+output:
+  pdf_document: default
+  word_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+I am utilizing two datasets to predict the 2025 NBA champion. The first dataset includes regular season advanced statistics for NBA champions from 2000 to 2024, while the second contains the same metrics for all 16 playoff teams in 2025. After preparing and refining the data, I applied a combination of generalized linear models, feature scaling, and the prediction formula to generate the results. The final outcomes were visualized using a graph for clearer interpretation and comparison.
+
+```{r}
+# Importing libraries
+library(tidyverse)
+library(data.table)
+library(ggplot2)
+library(scales)
+```
+
+
+```{r}
+# Importing advanced stats dataset and removing empty columns
+advanced_stats <- read_csv("advanced_stats_total.csv")
+
+# Removing empty columns
+advanced_stats <- advanced_stats[,-19]
+advanced_stats <- advanced_stats[,-23]
+advanced_stats <- advanced_stats[,-27]
+advanced_stats <- advanced_stats[,-29]
+advanced_stats <- advanced_stats[,-c(1:2)]
+advanced_stats <- advanced_stats[,-2]
+advanced_stats <- advanced_stats[,-c(4:8)]
+advanced_stats <- advanced_stats[,-c(8:9)]
+advanced_stats <- advanced_stats[,-c(12:14)]
+advanced_stats <- advanced_stats[,-c(13:15)]
+
+
+
+```
+
+```{r}
+# Renaming columns
+setnames(advanced_stats, c( "OPtg", "TOV_percent_offense", "ORB_percent",
+    "FT/FGA_offense","Arena"),
+    c("ORtg", "eFG_percent", "TOV_percent", "OReb_percent","DReb_percent"))
+
+# Changing columns to numeric values insteads of characters
+advanced_stats <- advanced_stats %>% mutate_at(c("ORtg", "eFG_percent", "TOV_percent", "OReb_percent","DReb_percent", "W", "L", "DRtg", "NRtg", "Pace", "TS_percent"), as.numeric)
+
+# Removing first row that contains repeated column names
+advanced_stats <- advanced_stats[-1,]
+
+```
+
+```{r}
+# Removing all rows besides the champions of each year from 2000 to 2023 using
+# the merge function
+
+champions <- data.frame(
+  Year = 2000:2023,
+  Team = c(
+    "Los Angeles Lakers*", "Los Angeles Lakers*", "Los Angeles Lakers*",
+    "San Antonio Spurs*", "Detroit Pistons*", "San Antonio Spurs*",
+    "Miami Heat*", "San Antonio Spurs*", "Boston Celtics*", "Los Angeles Lakers*",
+    "Los Angeles Lakers*", "Dallas Mavericks*", "Miami Heat*", "Miami Heat*",
+    "San Antonio Spurs*", "Golden State Warriors*", "Cleveland Cavaliers*",
+    "Golden State Warriors*", "Golden State Warriors*", "Toronto Raptors*",
+    "Los Angeles Lakers*", "Milwaukee Bucks*", "Golden State Warriors*", "Denver Nuggets*"
+  )
+)
+
+champion_stats <- merge(advanced_stats, champions, by = c("Year", "Team"))
+
+```
+
+
+```{r}
+# Adding the 2024 champions the Boston Celtics' advanced stats
+
+# Creating a new data frame for the Boston Celtics' stats
+champion_of_2024 <- data.frame(Year = 2024, Team = "Boston Celtics*", W = 64, L = 18,
+  ORtg = 122.2, DRtg = 110.6, NRtg = 11.7, Pace = 97.98, TS_percent = 60.9,
+  eFG_percent = 57.8, TOV_percent = 12.1, OReb_percent = 28.7, DReb_percent = 72.6)
+
+# r-binding the new data frame with the rest of the champions
+champion_stats <- rbind(champion_stats, champion_of_2024)
+
+```
+
+
+```{r}
+# Creating the dataset for the 2025 playoff teams
+potential_champions_2025 <- data.frame(Year = numeric(), Team = character(), W = numeric(), 
+  L = numeric(), ORtg = numeric(), DRtg = numeric(), NRtg = numeric(), Pace = numeric(),
+  TS_percent = numeric(), eFG_percent = numeric(), TOV_percent = numeric(), 
+  OReb_percent = numeric(), DReb_percent = numeric())
+
+# Creating each row of 2025 playoff teams
+Thunder <- data.frame(Year = 2025, Team = "Oklahoma City Thunder", W = 68, L = 14,
+  ORtg = 119.2, DRtg = 106.6, NRtg = 12.7, Pace = 100.90,	TS_percent = 59.3, eFG_percent = 56.0,
+  TOV_percent = 11.6, OReb_percent = 28.1, DReb_percent = 70.4)
+
+Cavaliers <- data.frame(Year = 2025, Team = "Cleveland Cavaliers", W = 64, 
+  L = 18, ORtg = 121.0, DRtg = 111.8, NRtg = 9.2, Pace = 100.31,
+  TS_percent = 60.7, eFG_percent = 57.8, TOV_percent = 13.1, 
+  OReb_percent = 29.6, DReb_percent = 70.0)
+
+Celtics <- data.frame(Year = 2025, Team = "Boston Celtics", W = 61, 
+  L = 21, ORtg = 119.5, DRtg = 110.1, NRtg = 9.4, Pace = 96.59,
+  TS_percent = 59.1, eFG_percent = 56.1, TOV_percent = 12.2, 
+  OReb_percent = 29.1	, DReb_percent = 71.7)
+
+Rockets <- data.frame(Year = 2025, Team = "Houston Rockets", W = 52, 
+  L = 30, ORtg = 114.9, DRtg = 110.3, NRtg = 4.6, Pace = 99.03,
+  TS_percent = 55.3, eFG_percent = 52.3, TOV_percent = 14.0, 
+  OReb_percent = 36.3, DReb_percent = 71.5)
+
+Knicks <- data.frame(Year = 2025, Team = "New York Knicks", W = 51, 
+  L = 31, ORtg = 117.3, DRtg = 113.3, NRtg = 4.0, Pace = 97.64,
+  TS_percent = 58.9, eFG_percent = 55.6, TOV_percent = 13.4, 
+  OReb_percent = 30.5, DReb_percent = 71.0)
+
+Nuggets <- data.frame(Year = 2025, Team = "Denver Nuggets", W = 50, 
+  L = 32, ORtg = 118.9, DRtg = 115.1, NRtg = 3.8, Pace = 100.67,
+  TS_percent = 60.4, eFG_percent = 57.3, TOV_percent = 14.0, 
+  OReb_percent = 31.1, DReb_percent = 70.9)
+
+Pacers <- data.frame(Year = 2025, Team = "Indiana Pacers", W = 50, 
+  L = 32, ORtg = 115.4, DRtg = 113.3, NRtg = 2.1, Pace = 100.76,
+  TS_percent = 59.4, eFG_percent = 56.2, TOV_percent = 13.0, 
+  OReb_percent = 25.4, DReb_percent = 70.5)
+
+Clippers <- data.frame(Year = 2025, Team = "Los Angeles Clippers", W = 50, 
+  L = 32, ORtg = 114.3, DRtg = 109.4, NRtg = 4.9, Pace = 98.24,
+  TS_percent = 58.9, eFG_percent = 55.4, TOV_percent = 15.1, 
+  OReb_percent = 28.2, DReb_percent = 73.4)
+
+Lakers <- data.frame(Year = 2025, Team = "Los Angeles Lakers", W = 50, 
+  L = 32, ORtg = 115.0, DRtg = 113.8, NRtg = 1.2, Pace = 98.34,
+  TS_percent = 59.3, eFG_percent = 55.7, TOV_percent = 14.2, 
+  OReb_percent = 27.3, DReb_percent = 70.2)
+
+Timberwovles <- data.frame(Year = 2025, Team = "Minnesota Timberwolves", W = 49, 
+  L = 33, ORtg = 115.7, DRtg = 110.8, NRtg = 4.9, Pace = 97.95,
+  TS_percent = 58.8, eFG_percent = 55.4, TOV_percent = 14.6, 
+  OReb_percent = 30.0, DReb_percent = 70.9)
+
+Warriors <- data.frame(Year = 2025, Team = "Golden State Warriors", W = 48, 
+  L = 34, ORtg = 114.2, DRtg = 111.0, NRtg = 3.2, Pace = 99.37,
+  TS_percent = 56.8, eFG_percent = 53.6, TOV_percent = 14.1, 
+  OReb_percent = 31.4, DReb_percent = 71.6)
+
+Grizzlies <- data.frame(Year = 2025, Team = "Memphis Grizzlies", W = 48, 
+  L = 34, ORtg = 117.2, DRtg = 112.6, NRtg = 4.6, Pace = 103.69,
+  TS_percent = 58.8, eFG_percent = 55.4, TOV_percent = 15.1, 
+  OReb_percent = 33.0, DReb_percent = 70.2)
+
+Bucks <- data.frame(Year = 2025, Team = "Milwaukee Bucks", W = 48, 
+  L = 34, ORtg = 115.1, DRtg = 112.7, NRtg = 2.4, Pace = 99.92,
+  TS_percent = 59.8, eFG_percent = 56.8, TOV_percent = 13.3, 
+  OReb_percent = 23.5, DReb_percent = 72.5)
+
+Pistons <- data.frame(Year = 2025, Team = "Detroit Pistons", W = 44, 
+  L = 38, ORtg = 114.6, DRtg = 112.5, NRtg = 2.1, Pace = 100.27,
+  TS_percent = 58.0, eFG_percent = 54.7, TOV_percent = 14.7, 
+  OReb_percent = 30.5, DReb_percent = 71.4)
+
+Magic <- data.frame(Year = 2025, Team = "Orlando Magic", W = 41, 
+  L = 41, ORtg = 108.9, DRtg = 109.1, NRtg = -0.2, Pace = 96.51,
+  TS_percent = 55.0, eFG_percent = 51.0, TOV_percent = 14.7, 
+  OReb_percent = 30.2, DReb_percent = 72.0)
+
+Heat <- data.frame(Year = 2025, Team = "Miami Heat", W = 37, 
+  L = 45, ORtg = 112.4, DRtg = 112.0, NRtg = 0.4, Pace = 97.08,
+  TS_percent = 57.6, eFG_percent = 54.4, TOV_percent = 13.8, 
+  OReb_percent = 26.3, DReb_percent = 72.4)
+
+# r-binding the potential_champions_2025 data frame with each of 
+# the 16 playoff teams' stats
+potential_champions_2025 <- rbind(potential_champions_2025, Thunder, Cavaliers, 
+      Celtics, Rockets, Knicks, Nuggets, Pacers, Clippers, Lakers, Timberwovles, 
+      Warriors, Grizzlies, Bucks, Pistons, Magic, Heat)
+
+```
+
+
+
+```{r}
+# Add labels: Champion = 1 and Not a Champion = 0
+champion_stats$Champion <- 1
+potential_champions_2025$Champion <- 0
+
+# Combining the datasets using rbind
+combined <- rbind(champion_stats, potential_champions_2025)
+
+# Removing non numeric statistics from the dataset
+numeric_features <- combined %>%
+  select(-Team, -Year, -Champion)
+
+# Scaling the numeric data
+scaled_features <- scale(numeric_features)
+
+# Final dataset for modeling
+model_data <- as.data.frame(cbind(scaled_features, Champion = combined$Champion))
+model <- glm(Champion ~ ., data = model_data, family = binomial)
+summary(model)
+
+# Get only 2025 playoff teams (they were added second in rbind)
+num_champs <- nrow(champion_stats)
+playoff_scaled <- model_data[(num_champs + 1):nrow(model_data), ]
+
+# Predicting championship probabilities
+championship_probs <- predict(model, newdata = playoff_scaled, type = "response")
+
+# Creating a data frame of the results
+results <- data.frame(
+  Team = potential_champions_2025$Team,
+  Championship_Probability = championship_probs
+) %>%
+  arrange(desc(Championship_Probability))
+
+# Setting team colors
+team_colors <- c(
+  "Oklahoma City Thunder" = "#007AC1",
+  "Boston Celtics" = "#007A33",
+  "Houston Rockets" = "#CE1141",
+  "Denver Nuggets" = "#0E2240",
+  "Cleveland Cavaliers" = "#860038",
+  "Miami Heat" = "#98002E",
+  "Milwaukee Bucks" = "#00471B",
+  "Orlando Magic" = "#C4CED4",
+  "New York Knicks" = "#F58426",
+  "Minnesota Timberwolves" = "#0C2340",
+  "Memphis Grizzlies" = "#5D76A9",
+  "Los Angeles Lakers" = "#552583",
+  "Los Angeles Clippers" = "#C8102E",
+  "Indiana Pacers" = "#002D62",
+  "Golden State Warriors" = "#1D428A",
+  "Detriot Pistons" = "#C8102E"
+)
+
+# Creating a graph of the championship probabilities with their respective team color
+ggplot(results, aes(x = reorder(Team, Championship_Probability), 
+                    y = Championship_Probability, 
+                    fill = Team)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_manual(values = team_colors) +
+  scale_y_continuous(labels = NULL) +
+  labs(title = "2025 Playoff Teams' Championship Likelihood",
+       x = "Team",
+       y = "Predicted Probability") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
